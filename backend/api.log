@@ -1,0 +1,12 @@
+Using launch settings from C:\Users\armaa\Projects\Incedo_Wealth_Management\backend\src\WealthBank.Api\Properties\launchSettings.json...
+Building...
+[12:17:06 INF] Starting WealthBank API
+[12:17:06 DBG] Hosting starting
+[12:17:06 INF] Now listening on: http://localhost:5000
+[12:17:06 INF] Application started. Press Ctrl+C to shut down.
+[12:17:06 INF] Hosting environment: Development
+[12:17:06 INF] Content root path: C:\Users\armaa\Projects\Incedo_Wealth_Management\backend\src\WealthBank.Api
+[12:17:06 DBG] Hosting started
+[12:17:12 INF] HTTP POST /api/auth/login responded 401 in 293.5868 ms
+[12:17:27 INF] HTTP POST /hubs/notifications/negotiate responded 401 in 40.3986 ms
+[12:17:27 INF] HTTP POST /hubs/notifications/negotiate responded 200 in 42.0931 ms

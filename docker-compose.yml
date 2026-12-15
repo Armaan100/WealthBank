@@ -1,0 +1,51 @@
+name: wealthbank
+
+# Local stand-ins for AWS services. The app talks to these exactly the same
+# way it will talk to the real RDS/S3/SES in AWS - only the connection
+# string / endpoint URL changes between environments (see
+# explain/02-aws-deployment-map.md, section 9 "Local vs AWS").
+services:
+  postgres:
+    image: postgres:17
+    container_name: wealthbank-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: wealthbank
+      POSTGRES_PASSWORD: wealthbank_dev_password
+      POSTGRES_DB: wealthbank
+    ports:
+      - "5432:5432"
+    volumes:
+      - wealthbank-postgres-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U wealthbank -d wealthbank"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  # Stand-in for S3 (KYC document uploads) while developing locally.
+  localstack:
+    image: localstack/localstack:3
+    container_name: wealthbank-localstack
+    restart: unless-stopped
+    environment:
+      SERVICES: s3
+      DEFAULT_REGION: ap-south-1
+      PERSISTENCE: 1
+    ports:
+      - "4566:4566"
+    volumes:
+      - ./.localstack:/var/lib/localstack
+
+  # Stand-in for SES (email). Catches every outgoing email so you can read
+  # it in a browser instead of it actually being delivered anywhere.
+  mailpit:
+    image: axllent/mailpit:latest
+    container_name: wealthbank-mailpit
+    restart: unless-stopped
+    ports:
+      - "8025:8025" # web UI - open http://localhost:8025 to read sent emails
+      - "1025:1025" # SMTP port the app sends to
+
+volumes:
+  wealthbank-postgres-data:

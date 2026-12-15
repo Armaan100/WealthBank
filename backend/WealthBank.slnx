@@ -1,0 +1,13 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/WealthBank.Api/WealthBank.Api.csproj" />
+    <Project Path="src/WealthBank.Application/WealthBank.Application.csproj" />
+    <Project Path="src/WealthBank.Domain/WealthBank.Domain.csproj" />
+    <Project Path="src/WealthBank.Infrastructure/WealthBank.Infrastructure.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/WealthBank.Api.IntegrationTests/WealthBank.Api.IntegrationTests.csproj" />
+    <Project Path="tests/WealthBank.Application.Tests/WealthBank.Application.Tests.csproj" />
+    <Project Path="tests/WealthBank.Domain.Tests/WealthBank.Domain.Tests.csproj" />
+  </Folder>
+</Solution>

@@ -1,0 +1,49 @@
+<Project>
+  <!--
+    Central Package Management: every NuGet package version is pinned HERE,
+    once, instead of repeated in every .csproj. Individual projects reference
+    a package by name only (no Version=), the way a monorepo's root
+    package.json pins a shared version for every workspace.
+  -->
+  <PropertyGroup>
+    <ManagePackageVersionsCentrally>true</ManagePackageVersionsCentrally>
+    <CentralPackageTransitivePinningEnabled>true</CentralPackageTransitivePinningEnabled>
+  </PropertyGroup>
+  <ItemGroup>
+    <!-- API -->
+    <PackageVersion Include="Microsoft.AspNetCore.OpenApi" Version="10.0.16" />
+    <PackageVersion Include="Serilog.AspNetCore" Version="10.0.0" />
+    <PackageVersion Include="Scalar.AspNetCore" Version="3.2.0" />
+    <!-- Database (Infrastructure) -->
+    <PackageVersion Include="Microsoft.EntityFrameworkCore" Version="10.0.16" />
+    <PackageVersion Include="Microsoft.EntityFrameworkCore.Design" Version="10.0.16" />
+    <PackageVersion Include="Npgsql.EntityFrameworkCore.PostgreSQL" Version="10.0.4" />
+    <PackageVersion Include="EFCore.NamingConventions" Version="10.0.1" />
+    <PackageVersion Include="Microsoft.Extensions.Diagnostics.HealthChecks.EntityFrameworkCore" Version="10.0.16" />
+    <!-- Identity (Infrastructure) -->
+    <PackageVersion Include="Microsoft.AspNetCore.Identity.EntityFrameworkCore" Version="10.0.16" />
+    <!-- JWT (Infrastructure issues tokens, Api validates them) -->
+    <PackageVersion Include="System.IdentityModel.Tokens.Jwt" Version="8.25.0" />
+    <PackageVersion Include="Microsoft.AspNetCore.Authentication.JwtBearer" Version="10.0.16" />
+    <!-- Pinned transitively - patches GHSA-jhxf-6qff-p2jg (was pulled in at
+         a vulnerable version by System.IdentityModel.Tokens.Jwt). -->
+    <PackageVersion Include="Microsoft.Bcl.Cryptography" Version="10.0.16" />
+    <!-- Email (Infrastructure) - SMTP works against Mailpit locally and
+         SES's SMTP interface in AWS, same code either way (config-driven). -->
+    <PackageVersion Include="MailKit" Version="5.0.0" />
+    <!-- File storage (Infrastructure) - KYC/product documents (FILE-01..06).
+         Same AWSSDK.S3 client talks to LocalStack locally and real S3 in
+         AWS - only the ServiceURL config value changes. -->
+    <PackageVersion Include="AWSSDK.S3" Version="4.1.2.1" />
+    <!-- Validation (Application) -->
+    <PackageVersion Include="FluentValidation" Version="12.2.0" />
+    <PackageVersion Include="FluentValidation.DependencyInjectionExtensions" Version="12.2.0" />
+    <!-- Testing (shared by all 3 test projects) -->
+    <PackageVersion Include="Microsoft.NET.Test.Sdk" Version="17.14.1" />
+    <PackageVersion Include="xunit" Version="2.9.3" />
+    <PackageVersion Include="xunit.runner.visualstudio" Version="3.1.4" />
+    <PackageVersion Include="coverlet.collector" Version="6.0.4" />
+    <!-- Integration tests only: boots the real app in-memory -->
+    <PackageVersion Include="Microsoft.AspNetCore.Mvc.Testing" Version="10.0.16" />
+  </ItemGroup>
+</Project>

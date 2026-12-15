@@ -1,0 +1,66 @@
+root = true
+
+[*]
+charset = utf-8
+end_of_line = lf
+insert_final_newline = true
+trim_trailing_whitespace = true
+
+# ---------- C# / .NET ----------
+[*.{cs,csproj,props,targets}]
+indent_style = space
+indent_size = 4
+
+[*.cs]
+# Naming: PascalCase types/members, camelCase locals/parameters, _camelCase private fields
+dotnet_naming_rule.private_fields_underscore.severity = suggestion
+dotnet_naming_rule.private_fields_underscore.symbols = private_fields
+dotnet_naming_rule.private_fields_underscore.style = underscore_camel_case
+dotnet_naming_symbols.private_fields.applicable_kinds = field
+dotnet_naming_symbols.private_fields.applicable_accessibilities = private
+dotnet_naming_style.underscore_camel_case.capitalization = camel_case
+dotnet_naming_style.underscore_camel_case.required_prefix = _
+
+# var only when the type is obvious
+csharp_style_var_for_built_in_types = false:suggestion
+csharp_style_var_when_type_is_apparent = true:suggestion
+csharp_style_var_elsewhere = false:suggestion
+
+# Prefer file-scoped namespaces (namespace Foo.Bar; not namespace Foo.Bar { })
+csharp_style_namespace_declarations = file_scoped:warning
+
+# Braces on new lines (Allman style, the .NET default)
+csharp_new_line_before_open_brace = all
+
+# Treat nullable warnings seriously (TreatWarningsAsErrors is set in Directory.Build.props)
+dotnet_diagnostic.CS8600.severity = warning
+dotnet_diagnostic.CS8602.severity = warning
+dotnet_diagnostic.CS8603.severity = warning
+dotnet_diagnostic.CS8604.severity = warning
+
+# ---------- JSON / YAML ----------
+[*.{json,yml,yaml}]
+indent_style = space
+indent_size = 2
+
+# ---------- Frontend (JS/JSX, matches the IAP_OFFICIAL style: 2-space) ----------
+[*.{js,jsx,ts,tsx}]
+indent_style = space
+indent_size = 2
+
+[*.css]
+indent_style = space
+indent_size = 2
+
+# ---------- Markdown (docs/, explain/) ----------
+[*.md]
+trim_trailing_whitespace = false
+indent_style = space
+indent_size = 2
+
+# ---------- Shell / misc config ----------
+[*.{sh,ps1}]
+end_of_line = lf
+
+[*.sln]
+indent_style = tab

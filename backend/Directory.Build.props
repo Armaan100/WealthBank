@@ -1,0 +1,22 @@
+<Project>
+
+  <!--
+    Shared by every project in the solution (src/ and tests/).
+    MSBuild picks this up automatically just by its name and location
+    at the solution root - no project needs to reference it explicitly.
+  -->
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+
+    <!-- A possible-null warning (CS8600-CS8604, etc.) fails the build instead of
+         just printing a warning. Catches null-reference bugs at compile time. -->
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+
+    <!-- file-scoped namespaces (namespace Foo.Bar;) instead of the old
+         block style (namespace Foo.Bar { ... }) - one less indent level everywhere -->
+    <LangVersion>latest</LangVersion>
+  </PropertyGroup>
+
+</Project>
