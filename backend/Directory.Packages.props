@@ -11,6 +11,7 @@
   </PropertyGroup>
   <ItemGroup>
     <!-- API -->
+    <PackageVersion Include="Amazon.Extensions.Configuration.SystemsManager" Version="7.2.0" />
     <PackageVersion Include="Microsoft.AspNetCore.OpenApi" Version="10.0.16" />
     <PackageVersion Include="Serilog.AspNetCore" Version="10.0.0" />
     <PackageVersion Include="Scalar.AspNetCore" Version="3.2.0" />
