@@ -17,6 +17,45 @@ jobs:
     defaults:
       run:
         working-directory: backend
+    # Mirrors the local docker-compose.yml stand-ins (see explain/02-aws-deployment-map.md,
+    # section 9 "Local vs AWS") - most integration tests now exercise the
+    # real database and S3 end to end, so CI needs the same two services.
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_USER: wealthbank
+          POSTGRES_PASSWORD: wealthbank_dev_password
+          POSTGRES_DB: wealthbank
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U wealthbank -d wealthbank"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+      localstack:
+        image: localstack/localstack:3
+        env:
+          SERVICES: s3
+          DEFAULT_REGION: ap-south-1
+        ports:
+          - 4566:4566
+    # dotnet test reads these as config (the "__" is ASP.NET Core's
+    # environment-variable section-nesting convention). Values here are
+    # throwaway test-only values, not the real production secrets from SSM -
+    # see MainAdminSeeder.cs / appsettings.Development.json for what each
+    # one configures.
+    env:
+      ConnectionStrings__Database: "Host=localhost;Port=5432;Database=wealthbank;Username=wealthbank;Password=wealthbank_dev_password"
+      Jwt__SigningKey: "ci-only-signing-key-not-a-real-secret-00000000"
+      Security__GovIdHashKey: "ci-only-hash-key-not-a-real-secret-0000000000"
+      SeedAdmin__Password: "Admin@12345"
+      OpenRouter__ApiKey: "ci-dummy-key"
+      Aws__S3__BucketName: "wealthbank-documents"
+      Aws__S3__Region: "ap-south-1"
+      Aws__S3__ServiceUrl: "http://localhost:4566"
+      Aws__S3__ForcePathStyle: "true"
     steps:
       - uses: actions/checkout@v4
 
@@ -33,9 +72,15 @@ jobs:
       - name: Build
         run: dotnet build --no-restore --configuration Release
 
-      # No Postgres service container yet: every test so far (/health/live)
-      # is deliberately DB-independent (see HealthCheckTests.cs). A Postgres
-      # service gets added here once a test actually needs one.
+      # The Postgres service container above starts empty - apply the same
+      # migrations a developer would via `dotnet ef database update` locally
+      # (see explain/01-dotnet-environment-setup.md) before any test can query it.
+      - name: Install dotnet-ef
+        run: dotnet tool install --global dotnet-ef --version 10.*
+
+      - name: Apply database migrations
+        run: dotnet ef database update --project src/WealthBank.Infrastructure --startup-project src/WealthBank.Api
+
       - name: Test
         run: dotnet test --no-build --configuration Release --logger "console;verbosity=normal"
 
