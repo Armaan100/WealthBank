@@ -39,8 +39,11 @@ export const NotificationsProvider = ({ children }) => {
     }
     load()
 
+    // See src/api/axiosInstance.js: VITE_API_URL makes this absolute
+    // cross-origin, same reasoning as the relative "/api" baseURL there.
+    const hubUrl = `${import.meta.env.VITE_API_URL ?? ''}/hubs/notifications`
     const connection = new signalR.HubConnectionBuilder()
-      .withUrl('/hubs/notifications', { accessTokenFactory: () => getAccessToken() })
+      .withUrl(hubUrl, { accessTokenFactory: () => getAccessToken() })
       .withAutomaticReconnect()
       .build()
 

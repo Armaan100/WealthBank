@@ -1,16 +1,18 @@
 import axios from 'axios'
 
-// A single shared axios instance, the same pattern as IAP_OFFICIAL's client -
-// every service file imports this instead of creating its own axios calls.
+// baseURL: '/api' (relative) when the frontend and API share one origin -
+// that was the CloudFront design (see explain/02-aws-deployment-map.md,
+// Phase 8) and still works for local dev (Vite's dev proxy below).
 //
-// baseURL is a RELATIVE path, "/api", not a full URL (unlike IAP's
-// VITE_API_URL). That's deliberate, not an oversight: both locally (Vite's
-// dev proxy below) and in AWS (CloudFront routing /api/* to the server),
-// the frontend and API are served from the SAME origin. That means no CORS
-// configuration anywhere, and the refresh-token cookie works with
-// SameSite=Strict. See explain/02-aws-deployment-map.md, Phase 8.
+// VITE_API_URL overrides it with a full origin, e.g.
+// "https://api.gogoiarmaan.dev", for the current Cloudflare Pages + separate
+// API-domain setup (see explain/04-cloudflare-pivot.md, Pages section) -
+// frontend and API are on different hostnames there, so a relative path
+// would resolve against the WRONG origin. Cross-origin means real CORS on
+// the backend and SameSite=None on the refresh cookie instead of Strict.
+const apiOrigin = import.meta.env.VITE_API_URL ?? ''
 const axiosInstance = axios.create({
-  baseURL: '/api',
+  baseURL: `${apiOrigin}/api`,
   withCredentials: true, // sends the HttpOnly refresh-token cookie
 })
 

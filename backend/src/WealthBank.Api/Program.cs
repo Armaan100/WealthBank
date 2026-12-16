@@ -1,4 +1,5 @@
 using System.Text;
+using Amazon.Extensions.Configuration.SystemsManager;
 using Amazon.S3;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.Diagnostics.HealthChecks;
@@ -25,6 +26,14 @@ Log.Logger = new LoggerConfiguration()
 try
 {
     var builder = WebApplication.CreateBuilder(args);
+
+    // AWS only - local dev keeps using user-secrets (see explain/02, Phase 5).
+    // Each "/" in a parameter name becomes a ":" level, so the rest of the
+    // code reads e.g. Jwt:SigningKey exactly as it does locally.
+    if (builder.Environment.IsProduction())
+    {
+        builder.Configuration.AddSystemsManager("/wealthbank/prod/");
+    }
 
     // Replace the bootstrap logger with one built from appsettings.json /
     // environment variables (log level, output format, etc. become config,
@@ -115,6 +124,20 @@ try
 
     builder.Services.AddApiRateLimiting();
 
+    // Cross-origin only in the Cloudflare Pages + api.<domain> setup (see
+    // explain/04-cloudflare-pivot.md) - frontend and API are on different
+    // hostnames there, unlike the original CloudFront design where they
+    // shared one origin and no CORS was needed at all. AllowCredentials is
+    // required so the browser will still send the HttpOnly refresh cookie.
+    var corsAllowedOrigin = builder.Configuration["Cors:AllowedOrigin"];
+    builder.Services.AddCors(options => options.AddPolicy("Frontend", policy =>
+    {
+        if (!string.IsNullOrEmpty(corsAllowedOrigin))
+        {
+            policy.WithOrigins(corsAllowedOrigin).AllowAnyHeader().AllowAnyMethod().AllowCredentials();
+        }
+    }));
+
     var app = builder.Build();
 
     // Idempotent: creates the Customer/Officer/Admin roles if they don't
@@ -141,6 +164,15 @@ try
     // Must be one of the first things in the pipeline so it can catch
     // exceptions thrown by anything after it.
     app.UseExceptionHandler();
+
+    // As early as possible: reject anything that didn't come through our
+    // own CloudFront/Cloudflare front door before spending any more work on it.
+    app.UseMiddleware<WealthBank.Api.Middleware.OriginVerifyMiddleware>();
+
+    // Must come before UseAuthentication/UseAuthorization: the CORS headers
+    // need to be on the response even for the preflight OPTIONS request,
+    // which never reaches auth.
+    app.UseCors("Frontend");
 
     if (app.Environment.IsDevelopment())
     {

@@ -386,7 +386,15 @@ public sealed class AuthController(
             // environment is the honest fix, not a relaxation of the real
             // (production) security property.
             Secure = !environment.IsDevelopment(),
-            SameSite = SameSiteMode.Strict, // never sent on a cross-site request - the core CSRF defence
+            // Strict locally/same-origin (the strongest CSRF defence: never sent
+            // cross-site at all). The Cloudflare Pages + api.<domain> setup (see
+            // explain/04-cloudflare-pivot.md) puts the frontend and API on
+            // different hostnames, so the cookie must be SameSite=None there or
+            // the browser won't send it on API calls at all - CORS's
+            // AllowCredentials + a specific (non-wildcard) allowed origin is
+            // what keeps this safe: only our own known frontend origin can read
+            // the response, so no other site can abuse the cookie being sent.
+            SameSite = environment.IsDevelopment() ? SameSiteMode.Strict : SameSiteMode.None,
             Path = "/api/auth", // only sent back to auth endpoints, not every API call
             Expires = expiresAtUtc,
         });
