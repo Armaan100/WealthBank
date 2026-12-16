@@ -1,8 +1,11 @@
+using System.Net;
 using System.Security.Cryptography;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Options;
 using WealthBank.Application.Abstractions;
 using WealthBank.Domain.Entities;
+using WealthBank.Infrastructure.Email;
 using WealthBank.Infrastructure.Identity;
 using WealthBank.Infrastructure.Persistence;
 
@@ -13,7 +16,8 @@ public sealed class AdminService(
     AppDbContext dbContext,
     IEmailQueue emailQueue,
     IAuditLogger auditLogger,
-    IClock clock) : IAdminService
+    IClock clock,
+    IOptions<FrontendOptions> frontendOptions) : IAdminService
 {
     // Every staff-tier role, used when the Main Admin lists/manages everyone.
     private static readonly string[] AllStaffRoles = [RoleNames.Officer, RoleNames.Agent, RoleNames.Admin, RoleNames.SubAdmin];
@@ -63,11 +67,14 @@ public sealed class AdminService(
         emailQueue.Enqueue(new QueuedEmail(
             email,
             "Your WealthBank staff account has been created",
-            $"""
-            <p>An account has been created for you on WealthBank, with the {role} role.</p>
-            <p>Temporary password: <strong>{temporaryPassword}</strong></p>
-            <p>You'll be asked to choose a new password the first time you log in.</p>
-            """));
+            EmailTemplate.Build(
+                "Your staff account is ready",
+                $"""
+                <p style="margin: 0 0 12px;">An account has been created for you on WealthBank, with the {WebUtility.HtmlEncode(role)} role.</p>
+                <p style="margin: 0 0 12px;">Temporary password: <strong>{WebUtility.HtmlEncode(temporaryPassword)}</strong></p>
+                <p style="margin: 0;">You'll be asked to choose a new password the first time you log in.</p>
+                """,
+                ("Log in to WealthBank", $"{frontendOptions.Value.BaseUrl}/login"))));
 
         await auditLogger.LogAsync(actorAdminUserId, null, AuditActions.StaffCreated, $"{email} ({role})", cancellationToken);
 

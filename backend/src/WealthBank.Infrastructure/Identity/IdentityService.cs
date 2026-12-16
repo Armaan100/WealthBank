@@ -282,11 +282,13 @@ public sealed class IdentityService(
             await emailSender.SendAsync(
                 user.Email!,
                 "Reset your WealthBank password",
-                $"""
-                <p>We received a request to reset your WealthBank password.</p>
-                <p><a href="{link}">Click here to choose a new password</a>. This link expires in 30 minutes.</p>
-                <p>If you didn't request this, you can safely ignore this email - your password hasn't been changed.</p>
-                """,
+                Email.EmailTemplate.Build(
+                    "Reset your password",
+                    """
+                    <p style="margin: 0 0 12px;">We received a request to reset your WealthBank password. This link expires in 30 minutes.</p>
+                    <p style="margin: 0;">If you didn't request this, you can safely ignore this email - your password hasn't been changed.</p>
+                    """,
+                    ("Choose a new password", link)),
                 cancellationToken);
         }
         catch (Exception ex)
@@ -401,11 +403,13 @@ public sealed class IdentityService(
             await emailSender.SendAsync(
                 user.Email!,
                 "Verify your WealthBank email address",
-                $"""
-                <p>Welcome to WealthBank.</p>
-                <p><a href="{link}">Click here to verify your email address</a>. This link expires in 30 minutes.</p>
-                <p>If you didn't create this account, you can ignore this email.</p>
-                """,
+                Email.EmailTemplate.Build(
+                    "Verify your email address",
+                    """
+                    <p style="margin: 0 0 12px;">Welcome to WealthBank. This link expires in 30 minutes.</p>
+                    <p style="margin: 0;">If you didn't create this account, you can ignore this email.</p>
+                    """,
+                    ("Verify email address", link)),
                 cancellationToken);
         }
         catch (Exception ex)

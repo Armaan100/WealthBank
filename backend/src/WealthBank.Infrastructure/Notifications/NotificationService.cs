@@ -1,8 +1,11 @@
+using System.Net;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.SignalR;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Options;
 using WealthBank.Application.Abstractions;
 using WealthBank.Domain.Entities;
+using WealthBank.Infrastructure.Email;
 using WealthBank.Infrastructure.Identity;
 using WealthBank.Infrastructure.Persistence;
 
@@ -14,7 +17,8 @@ public sealed class NotificationService(
     UserManager<ApplicationUser> userManager,
     IEmailQueue emailQueue,
     IHubContext<NotificationsHub> hub,
-    IClock clock) : INotificationService
+    IClock clock,
+    IOptions<FrontendOptions> frontendOptions) : INotificationService
 {
     public Task NotifyKycSubmittedAsync(Guid customerUserId, CancellationToken cancellationToken) =>
         NotifyCustomerAsync(
@@ -23,7 +27,6 @@ public sealed class NotificationService(
             "Your KYC documents are now with an officer for review.",
             "/kyc",
             "Your KYC submission has been received",
-            "<p>Your KYC documents are now with an officer for review. Log in to check their status.</p>",
             cancellationToken);
 
     public Task NotifyKycVerifiedAsync(Guid customerUserId, CancellationToken cancellationToken) =>
@@ -33,7 +36,6 @@ public sealed class NotificationService(
             "Your KYC is verified. You can now apply for any product.",
             "/kyc",
             "Your KYC has been verified",
-            "<p>Your KYC is verified. You can now apply for any product.</p>",
             cancellationToken);
 
     public Task NotifyKycRejectedAsync(Guid customerUserId, string documentType, string reason, CancellationToken cancellationToken) =>
@@ -43,7 +45,6 @@ public sealed class NotificationService(
             $"Your {documentType} was rejected: {reason} Please re-upload it.",
             "/kyc",
             "A KYC document needs your attention",
-            "<p>One of your KYC documents was rejected. Log in to see why and re-upload it.</p>",
             cancellationToken);
 
     public Task NotifyKycReverificationRequiredAsync(Guid customerUserId, CancellationToken cancellationToken) =>
@@ -53,7 +54,6 @@ public sealed class NotificationService(
             "Your address changed, so your address proof needs to be verified again.",
             "/kyc",
             "Please re-verify your address proof",
-            "<p>You recently changed your address. Please re-upload your address proof so it can be re-verified.</p>",
             cancellationToken);
 
     public async Task NotifyNewKycSubmissionInQueueAsync(CancellationToken cancellationToken)
@@ -73,7 +73,6 @@ public sealed class NotificationService(
             $"Your {productName} application {referenceNumber} has been submitted.",
             $"/applications/{applicationId}",
             $"Your application {referenceNumber} has been submitted",
-            $"<p>Your application {referenceNumber} has been submitted. Log in to view its status.</p>",
             cancellationToken);
 
     public Task NotifyApplicationPickedUpAsync(
@@ -84,7 +83,6 @@ public sealed class NotificationService(
             $"Your application {referenceNumber} is now under review.",
             $"/applications/{applicationId}",
             $"Your application {referenceNumber} has been updated",
-            $"<p>Your application {referenceNumber} is now under review. Log in to view.</p>",
             cancellationToken);
 
     public Task NotifyDocumentsRequiredAsync(
@@ -95,7 +93,6 @@ public sealed class NotificationService(
             $"Application {referenceNumber}: {comment}",
             $"/applications/{applicationId}",
             $"Action needed on application {referenceNumber}",
-            $"<p>Your application {referenceNumber} needs more documents. Log in to view what's needed.</p>",
             cancellationToken);
 
     public Task NotifyApplicationApprovedAsync(
@@ -106,7 +103,6 @@ public sealed class NotificationService(
             $"Your application {referenceNumber} has been approved.",
             $"/applications/{applicationId}",
             $"Your application {referenceNumber} has been approved",
-            $"<p>Congratulations - your application {referenceNumber} has been approved. Log in to view.</p>",
             cancellationToken);
 
     public Task NotifyApplicationRejectedAsync(
@@ -117,7 +113,6 @@ public sealed class NotificationService(
             $"Application {referenceNumber}: {reason}",
             $"/applications/{applicationId}",
             $"Your application {referenceNumber} has been updated",
-            $"<p>Your application {referenceNumber} has been updated. Log in to view.</p>",
             cancellationToken);
 
     public Task NotifyDraftExpiringSoonAsync(
@@ -128,7 +123,6 @@ public sealed class NotificationService(
             $"Your draft {productName} application will expire in 3 days unless you finish it.",
             $"/applications/{applicationId}",
             "Your draft application is expiring soon",
-            "<p>One of your draft applications will expire in 3 days unless you finish and submit it. Log in to continue.</p>",
             cancellationToken);
 
     public Task NotifyCustomerResubmittedAsync(
@@ -168,7 +162,6 @@ public sealed class NotificationService(
             "Your password was just changed. If this wasn't you, contact support immediately.",
             null,
             "Your WealthBank password was changed",
-            "<p>Your password was just changed. If this wasn't you, contact support immediately - every device has been logged out.</p>",
             cancellationToken);
     }
 
@@ -179,7 +172,6 @@ public sealed class NotificationService(
             $"An agent replied to your ticket \"{subject}\".",
             $"/tickets/{ticketId}",
             "You have a new reply on your support ticket",
-            $"<p>An agent replied to your ticket \"{subject}\". Log in to view.</p>",
             cancellationToken);
 
     public Task NotifyTicketResolvedAsync(Guid customerUserId, Guid ticketId, string subject, CancellationToken cancellationToken) =>
@@ -189,7 +181,6 @@ public sealed class NotificationService(
             $"Your ticket \"{subject}\" has been resolved.",
             $"/tickets/{ticketId}",
             "Your support ticket has been resolved",
-            $"<p>Your ticket \"{subject}\" has been resolved. Log in to view, or reply within 7 days to reopen it.</p>",
             cancellationToken);
 
     public Task NotifyCustomerRepliedToTicketAsync(Guid assignedAgentUserId, Guid ticketId, string subject, CancellationToken cancellationToken) =>
@@ -309,14 +300,19 @@ public sealed class NotificationService(
         }
     }
 
-    /// <summary>NOTIF-02: every customer-facing event goes on BOTH channels - no preferences, no opt-out.</summary>
+    /// <summary>
+    /// NOTIF-02: every customer-facing event goes on BOTH channels - no
+    /// preferences, no opt-out. The email body is always derived from the
+    /// same plain-text "body" the in-app notification uses - one source of
+    /// truth, run through EmailTemplate.Build so every email shares the same
+    /// branded look instead of each call site hand-rolling its own markup.
+    /// </summary>
     private async Task NotifyCustomerAsync(
         Guid recipientUserId,
         string title,
         string body,
         string? link,
         string emailSubject,
-        string emailHtmlBody,
         CancellationToken cancellationToken)
     {
         await WriteAndPushAsync(recipientUserId, title, body, link, cancellationToken);
@@ -324,6 +320,8 @@ public sealed class NotificationService(
         var user = await userManager.FindByIdAsync(recipientUserId.ToString());
         if (user?.Email is not null)
         {
+            var cta = link is null ? ((string, string)?)null : ("Log in to WealthBank", $"{frontendOptions.Value.BaseUrl}{link}");
+            var emailHtmlBody = EmailTemplate.Build(title, $"""<p style="margin: 0;">{WebUtility.HtmlEncode(body)}</p>""", cta);
             emailQueue.Enqueue(new QueuedEmail(user.Email, emailSubject, emailHtmlBody));
         }
     }
