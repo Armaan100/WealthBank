@@ -1,0 +1,7 @@
+name = "falling-tooth-44a7"
+compatibility_date = "2026-12-16"
+account_id = "dd8e308e6dc701bddd3211ad2250a04d"
+
+[assets]
+directory = "./dist"
+not_found_handling = "single-page-application"

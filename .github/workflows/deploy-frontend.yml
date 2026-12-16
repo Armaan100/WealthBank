@@ -1,0 +1,49 @@
+name: Deploy Frontend
+
+# The CI workflow (ci.yml) only checks that the frontend builds - it never
+# deploys. This is the workflow that actually ships frontend/dist to the
+# live Cloudflare Workers static-assets project (see explain/04-cloudflare-pivot.md),
+# replacing the manual "npm run build" + "wrangler deploy" steps done by hand
+# while setting this up. Scoped to frontend/** so backend-only pushes don't
+# trigger a redundant redeploy of unchanged static assets.
+on:
+  push:
+    branches: [main]
+    paths:
+      - "frontend/**"
+      - ".github/workflows/deploy-frontend.yml"
+
+jobs:
+  deploy:
+    name: Build + deploy to Cloudflare
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Install dependencies
+        run: npm ci
+
+      # VITE_API_URL is baked into the static bundle at build time (Vite env
+      # vars aren't runtime-configurable) - must match the live API's custom
+      # domain from the Cloudflare pivot, not the EC2 origin directly.
+      - name: Build
+        run: npm run build
+        env:
+          VITE_API_URL: https://api.gogoiarmaan.dev
+
+      - name: Deploy to Cloudflare
+        uses: cloudflare/wrangler-action@v3
+        with:
+          apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          workingDirectory: frontend
+          command: deploy
