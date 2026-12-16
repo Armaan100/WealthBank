@@ -26,7 +26,14 @@ public static class S3BucketInitializer
         var exists = await AmazonS3Util.DoesS3BucketExistV2Async(s3Client, bucketName);
         if (!exists)
         {
-            await s3Client.PutBucketAsync(new PutBucketRequest { BucketName = bucketName });
+            // S3 (and LocalStack, which enforces this just as strictly) rejects
+            // PutBucket with no region on any region-specific endpoint other
+            // than us-east-1 - "unspecified location constraint is incompatible
+            // for the region specific endpoint". Only ever hit on a cold
+            // LocalStack with no persisted volume (e.g. fresh CI runs), since a
+            // dev machine's bucket from a prior run makes DoesS3BucketExistV2Async
+            // short-circuit above.
+            await s3Client.PutBucketAsync(new PutBucketRequest { BucketName = bucketName, BucketRegionName = options.Value.Region });
         }
     }
 }
