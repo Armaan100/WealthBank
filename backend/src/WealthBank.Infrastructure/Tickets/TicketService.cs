@@ -13,9 +13,10 @@ public sealed class TicketService(
     public async Task<TicketActionOutcome> RaiseTicketAsync(
         Guid customerUserId, TicketCategory category, string subject, string description, Guid? linkedApplicationId, CancellationToken cancellationToken)
     {
+        ProductApplication? linkedApplication = null;
         if (linkedApplicationId is not null)
         {
-            var linkedApplication = await dbContext.Applications.FindAsync([linkedApplicationId.Value], cancellationToken);
+            linkedApplication = await dbContext.Applications.FindAsync([linkedApplicationId.Value], cancellationToken);
             if (linkedApplication is null || linkedApplication.CustomerUserId != customerUserId)
             {
                 return TicketActionOutcome.Failure("Application not found.", 404);
@@ -23,13 +24,25 @@ public sealed class TicketService(
         }
 
         // TKT-01 extension: a KycDocuments ticket routes straight to the officer the
-        // customer's case is currently assigned to, instead of sitting in the open queue.
+        // customer's KYC case is currently assigned to - a per-customer assignment,
+        // deliberately independent of any specific application, so it takes priority
+        // over the per-application routing below even on the (unusual) combination of
+        // KycDocuments category + a linked application.
         Guid? preAssignedAgentUserId = null;
         if (category == TicketCategory.KycDocuments)
         {
             var customerProfile = await dbContext.CustomerProfiles
                 .SingleOrDefaultAsync(p => p.UserId == customerUserId, cancellationToken);
             preAssignedAgentUserId = customerProfile?.AssignedKycOfficerUserId;
+        }
+        else
+        {
+            // Same reasoning, one level down: a ticket linked to a specific application
+            // routes to whichever officer is already handling THAT application, so the
+            // customer doesn't have to re-explain their case to whoever happens to pick
+            // it up from the open queue. If the application isn't assigned to anyone yet,
+            // there's no one to route to - falls back to the open queue like any other ticket.
+            preAssignedAgentUserId = linkedApplication?.AssignedOfficerUserId;
         }
 
         var ticket = Ticket.Raise(customerUserId, category, subject, description, linkedApplicationId, preAssignedAgentUserId, clock.UtcNow);

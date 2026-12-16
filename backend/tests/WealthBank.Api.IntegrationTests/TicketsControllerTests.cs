@@ -46,6 +46,17 @@ public class TicketsControllerTests : IClassFixture<WebApplicationFactory<Progra
             acceptedTerms = true,
         });
 
+        // BR-04 requires a verified email to submit an application - StartApplicationAsync
+        // needs this for customers, so confirm it directly rather than reading a real token
+        // out of a mail server CI doesn't have.
+        using (var scope = _factory.Services.CreateScope())
+        {
+            var userManager = scope.ServiceProvider.GetRequiredService<UserManager<ApplicationUser>>();
+            var user = await userManager.FindByEmailAsync(email);
+            user!.EmailConfirmed = true;
+            await userManager.UpdateAsync(user);
+        }
+
         var login = await client.PostAsJsonAsync("/api/auth/login", new { email, password = Password });
         var body = await login.Content.ReadFromJsonAsync<LoginResponse>();
         client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", body!.AccessToken);
@@ -71,18 +82,140 @@ public class TicketsControllerTests : IClassFixture<WebApplicationFactory<Progra
         return client;
     }
 
-    private static async Task<Guid> RaiseTicketAsync(HttpClient client, string category = "Technical")
+    private static async Task<Guid> RaiseTicketAsync(HttpClient client, string category = "Technical", Guid? linkedApplicationId = null)
     {
         var response = await client.PostAsJsonAsync("/api/tickets", new
         {
             category,
             subject = "Can't upload my ID proof",
             description = "The upload keeps failing with an error.",
-            linkedApplicationId = (Guid?)null,
+            linkedApplicationId,
         });
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         var body = await response.Content.ReadFromJsonAsync<JsonElement>();
         return Guid.Parse(body.GetProperty("id").GetString()!);
+    }
+
+    private async Task<(HttpClient Client, Guid UserId)> RegisterOfficerAndAuthenticateAsync()
+    {
+        var client = _factory.CreateClient();
+        var email = $"{Guid.NewGuid():N}@example.com";
+        Guid userId;
+
+        using (var scope = _factory.Services.CreateScope())
+        {
+            var userManager = scope.ServiceProvider.GetRequiredService<UserManager<ApplicationUser>>();
+            var user = new ApplicationUser { Email = email, UserName = email, EmailConfirmed = true };
+            await userManager.CreateAsync(user, Password);
+            await userManager.AddToRoleAsync(user, RoleNames.Officer);
+            userId = user.Id;
+        }
+
+        var login = await client.PostAsJsonAsync("/api/auth/login", new { email, password = Password });
+        var body = await login.Content.ReadFromJsonAsync<LoginResponse>();
+        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", body!.AccessToken);
+        return (client, userId);
+    }
+
+    /// <summary>MustChangePassword is never set here (unlike the real seeded Main Admin), so this account can call admin-only endpoints immediately - same shortcut AdminControllerTests uses.</summary>
+    private async Task<HttpClient> RegisterAdminAndAuthenticateAsync()
+    {
+        var client = _factory.CreateClient();
+        var email = $"{Guid.NewGuid():N}@example.com";
+
+        using (var scope = _factory.Services.CreateScope())
+        {
+            var userManager = scope.ServiceProvider.GetRequiredService<UserManager<ApplicationUser>>();
+            var user = new ApplicationUser { Email = email, UserName = email, EmailConfirmed = true };
+            await userManager.CreateAsync(user, Password);
+            await userManager.AddToRoleAsync(user, RoleNames.Admin);
+        }
+
+        var login = await client.PostAsJsonAsync("/api/auth/login", new { email, password = Password });
+        var body = await login.Content.ReadFromJsonAsync<LoginResponse>();
+        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", body!.AccessToken);
+        return client;
+    }
+
+    private static object CompleteProfilePayload() => new
+    {
+        fullName = "Ticket Test User",
+        mobileNumber = "9876500000",
+        dateOfBirth = "1990-05-15",
+        gender = "Female",
+        nationality = "Indian",
+        currentAddress = new { street = "1 MG Road", city = "Pune", state = "MH", postalCode = "411001", country = "India" },
+        permanentAddress = (object?)null,
+        addressSameAsCurrent = true,
+        employmentType = "Salaried",
+        employerName = "Acme Corp",
+        annualIncome = 1200000,
+        govId = RandomPan(),
+    };
+
+    /// <summary>
+    /// Submitted (not just Draft) - AssignAsync's AssignOfficer rejects anything still in Draft
+    /// status. Completes the profile and uploads all 4 KYC documents first since KYC-04 requires
+    /// KYC >= Submitted before an application can be submitted at all (full verification, if
+    /// needed for assignment, is a separate step via VerifyKycAsync afterward).
+    /// </summary>
+    private static async Task<Guid> StartApplicationAsync(HttpClient customer, string productCode = "SAV")
+    {
+        await customer.PutAsJsonAsync("/api/profile", CompleteProfilePayload());
+        await UploadKycDocumentsAsync(customer);
+
+        var start = await customer.PostAsJsonAsync("/api/applications/start", new { productCode });
+        Assert.Equal(HttpStatusCode.OK, start.StatusCode);
+        var body = await start.Content.ReadFromJsonAsync<JsonElement>();
+        var applicationId = Guid.Parse(body.GetProperty("id").GetString()!);
+
+        await customer.PutAsJsonAsync($"/api/applications/{applicationId}/draft", new { fields = new { initialDepositAmount = "5000" } });
+        var submit = await customer.PostAsync($"/api/applications/{applicationId}/submit", content: null);
+        Assert.Equal(HttpStatusCode.NoContent, submit.StatusCode);
+
+        return applicationId;
+    }
+
+    private static readonly byte[] ValidPdfBytes = "%PDF-1.4\n1 0 obj<<>>endobj\n%%EOF"u8.ToArray();
+
+    private static HttpContent BuildUploadBody(byte[] bytes, string contentType = "application/pdf")
+    {
+        var form = new MultipartFormDataContent();
+        var fileContent = new ByteArrayContent(bytes);
+        fileContent.Headers.ContentType = new MediaTypeHeaderValue(contentType);
+        form.Add(fileContent, "file", "document.pdf");
+        return form;
+    }
+
+    /// <summary>KYC-04: submitting an application only needs KYC >= Submitted - call this before StartApplicationAsync.</summary>
+    private static async Task UploadKycDocumentsAsync(HttpClient customer)
+    {
+        foreach (var type in new[] { "IdProof", "AddressProof", "Photo", "PanCard" })
+        {
+            var upload = await customer.PostAsync($"/api/kyc/documents/{type}", BuildUploadBody(ValidPdfBytes));
+            Assert.Equal(HttpStatusCode.OK, upload.StatusCode);
+        }
+    }
+
+    /// <summary>ApplicationService.AssignAsync refuses to assign an application until the customer's overall KYC is Verified (stricter than submitting, BO-06) - call this after StartApplicationAsync, via the real assign/verify flow rather than poking the database directly.</summary>
+    private static async Task VerifyKycAsync(Guid customerUserId, HttpClient admin, HttpClient kycOfficer, Guid kycOfficerUserId)
+    {
+        var assignKyc = await admin.PostAsJsonAsync($"/api/kyc/customers/{customerUserId}/assign", new { assigneeUserId = kycOfficerUserId });
+        Assert.Equal(HttpStatusCode.NoContent, assignKyc.StatusCode);
+
+        var kycStatus = await (await kycOfficer.GetAsync($"/api/kyc/customers/{customerUserId}/status")).Content.ReadFromJsonAsync<JsonElement>();
+        foreach (var doc in kycStatus.GetProperty("documents").EnumerateArray())
+        {
+            var documentId = doc.GetProperty("documentId").GetString();
+            var verify = await kycOfficer.PostAsync($"/api/kyc/documents/{documentId}/verify", content: null);
+            Assert.Equal(HttpStatusCode.NoContent, verify.StatusCode);
+        }
+    }
+
+    private static async Task<Guid> GetUserIdAsync(HttpClient client)
+    {
+        var me = await (await client.GetAsync("/api/auth/me")).Content.ReadFromJsonAsync<JsonElement>();
+        return Guid.Parse(me.GetProperty("id").GetString()!);
     }
 
     [Fact]
@@ -235,6 +368,73 @@ public class TicketsControllerTests : IClassFixture<WebApplicationFactory<Progra
         var client = await RegisterAndAuthenticateAsync();
         var response = await client.GetAsync("/api/tickets/queue");
         Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
+    }
+
+    [Fact]
+    public async Task Raise_LinkedToAnApplicationAlreadyAssignedToAnOfficer_RoutesStraightToThatOfficer()
+    {
+        var customer = await RegisterAndAuthenticateAsync();
+        var customerUserId = await GetUserIdAsync(customer);
+        var applicationId = await StartApplicationAsync(customer);
+
+        var (officer, officerUserId) = await RegisterOfficerAndAuthenticateAsync();
+        var admin = await RegisterAdminAndAuthenticateAsync();
+        await VerifyKycAsync(customerUserId, admin, officer, officerUserId);
+
+        var assign = await admin.PostAsJsonAsync($"/api/applications/{applicationId}/assign", new { assigneeUserId = officerUserId });
+        Assert.Equal(HttpStatusCode.NoContent, assign.StatusCode);
+
+        var ticketId = await RaiseTicketAsync(customer, category: "Application", linkedApplicationId: applicationId);
+
+        // No pickup call anywhere - this asserts the ticket landed on the officer's plate
+        // automatically, purely from the application already being assigned to them.
+        var detail = await (await officer.GetAsync($"/api/tickets/{ticketId}")).Content.ReadFromJsonAsync<JsonElement>();
+        Assert.Equal(officerUserId, Guid.Parse(detail.GetProperty("assignedAgentUserId").GetString()!));
+
+        var myQueue = await (await officer.GetAsync("/api/tickets/queue?assignedToMe=true")).Content.ReadFromJsonAsync<JsonElement>();
+        Assert.Contains(myQueue.EnumerateArray(), t => Guid.Parse(t.GetProperty("id").GetString()!) == ticketId);
+    }
+
+    [Fact]
+    public async Task Raise_LinkedToAnUnassignedApplication_FallsBackToTheOpenQueue()
+    {
+        var customer = await RegisterAndAuthenticateAsync();
+        var applicationId = await StartApplicationAsync(customer);
+
+        var ticketId = await RaiseTicketAsync(customer, category: "Application", linkedApplicationId: applicationId);
+
+        var detail = await (await customer.GetAsync($"/api/tickets/{ticketId}")).Content.ReadFromJsonAsync<JsonElement>();
+        Assert.Equal(JsonValueKind.Null, detail.GetProperty("assignedAgentUserId").ValueKind);
+
+        var (officer, _) = await RegisterOfficerAndAuthenticateAsync();
+        var queue = await (await officer.GetAsync("/api/tickets/queue")).Content.ReadFromJsonAsync<JsonElement>();
+        Assert.Contains(queue.EnumerateArray(), t => Guid.Parse(t.GetProperty("id").GetString()!) == ticketId);
+    }
+
+    [Fact]
+    public async Task Raise_AsKycDocumentsWithALinkedApplication_StillRoutesByKycAssignment_NotApplicationAssignment()
+    {
+        var customer = await RegisterAndAuthenticateAsync();
+        var customerUserId = await GetUserIdAsync(customer);
+        var applicationId = await StartApplicationAsync(customer);
+
+        var (applicationOfficer, applicationOfficerUserId) = await RegisterOfficerAndAuthenticateAsync();
+        var (kycOfficer, kycOfficerUserId) = await RegisterOfficerAndAuthenticateAsync();
+        var admin = await RegisterAdminAndAuthenticateAsync();
+
+        await VerifyKycAsync(customerUserId, admin, kycOfficer, kycOfficerUserId);
+
+        var assign = await admin.PostAsJsonAsync($"/api/applications/{applicationId}/assign", new { assigneeUserId = applicationOfficerUserId });
+        Assert.Equal(HttpStatusCode.NoContent, assign.StatusCode);
+
+        var ticketId = await RaiseTicketAsync(customer, category: "KycDocuments", linkedApplicationId: applicationId);
+
+        var detail = await (await kycOfficer.GetAsync($"/api/tickets/{ticketId}")).Content.ReadFromJsonAsync<JsonElement>();
+        Assert.Equal(kycOfficerUserId, Guid.Parse(detail.GetProperty("assignedAgentUserId").GetString()!));
+
+        var applicationOfficerQueue = await (await applicationOfficer.GetAsync("/api/tickets/queue?assignedToMe=true"))
+            .Content.ReadFromJsonAsync<JsonElement>();
+        Assert.DoesNotContain(applicationOfficerQueue.EnumerateArray(), t => Guid.Parse(t.GetProperty("id").GetString()!) == ticketId);
     }
 
     private sealed record LoginResponse(string AccessToken);
